@@ -214,10 +214,19 @@ tr:hover td{background:rgba(255,255,255,0.015)}
       <div class="panel">
         <div class="panel-header">
           <span class="panel-title">All expenses</span>
-          <div style="display:flex;gap:8px">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end">
+            <div style="position:relative;display:flex;align-items:center">
+              <input id="ef-q" type="search" placeholder="Search description, vendor, amount…"
+                oninput="renderExp()" autocomplete="off"
+                style="font-size:12px;padding:4px 26px 4px 10px;height:28px;width:230px"
+                title="Matches description, category, property, account and amount. Multiple words must all match.">
+              <span onclick="document.getElementById('ef-q').value='';renderExp();document.getElementById('ef-q').focus()"
+                title="Clear search"
+                style="position:absolute;right:8px;cursor:pointer;color:var(--text3);font-size:14px;line-height:1">&times;</span>
+            </div>
             <select id="ef-prop" style="font-size:12px;padding:4px 8px;height:28px" onchange="this.dataset.selectedAddr=this.value;renderExp()"><option value="">All properties</option></select>
-            <select id="ef-ded" style="font-size:12px;padding:4px 8px;height:28px" onchange="renderExpenses()"><option value="">All types</option><option value="yes">Deductible</option><option value="no">Non-ded.</option></select>
-            <select id="ef-yr" style="font-size:12px;padding:4px 8px;height:28px" onchange="renderExpenses()"><option value="">All years</option></select>
+            <select id="ef-ded" style="font-size:12px;padding:4px 8px;height:28px" onchange="renderExp()"><option value="">All types</option><option value="yes">Deductible</option><option value="no">Non-ded.</option></select>
+            <select id="ef-yr" style="font-size:12px;padding:4px 8px;height:28px" onchange="renderExp()"><option value="">All years</option></select>
             <select id="ef-sched" style="font-size:12px;padding:4px 8px;height:28px" onchange="renderExp()"><option value="">All schedules</option><option value="E">Schedule E (rental)</option><option value="C">Schedule C (STR)</option></select>
             <select id="ef-cat" style="font-size:12px;padding:4px 8px;height:28px" onchange="renderExp()"><option value="">All categories</option><option value="__mortgage__">Mortgage (interest + principal)</option><option>Repairs &amp; maintenance</option><option>Property management</option><option>Insurance</option><option>Property tax</option><option>HOA fees</option><option>Utilities</option><option>Mortgage interest</option><option>Mortgage principal</option><option>Depreciation</option><option>Advertising</option><option>Professional fees</option><option>Capital improvement</option><option>Capital — equipment &amp; appliances (5-yr)</option><option>Furnishings &amp; equipment (expensed)</option><option>Other deductible</option><option>Non-deductible</option><option>STR — Platform fees (Airbnb/VRBO)</option><option>STR — Cleaning</option><option>STR — Supplies &amp; toiletries</option><option>STR — Linens &amp; furnishings</option><option>STR — Photography</option><option>STR — Other</option></select>
           </div>
@@ -227,6 +236,7 @@ tr:hover td{background:rgba(255,255,255,0.015)}
           <span style="font-size:11px;font-family:'DM Mono',monospace;color:var(--text3)">Deductible: <strong style="color:var(--green)" id="tot-ded">$0</strong></span>
           <span style="font-size:11px;font-family:'DM Mono',monospace;color:var(--text3)">Non-ded.: <strong style="color:var(--amber)" id="tot-nd">$0</strong></span>
           <span style="font-size:11px;font-family:'DM Mono',monospace;color:var(--text3)">Total: <strong id="tot-all">$0</strong></span>
+          <span style="font-size:11px;font-family:'DM Mono',monospace;color:var(--text3);margin-left:auto" id="tot-count"></span>
         </div>
       </div>
     </div>
@@ -1976,18 +1986,48 @@ function renderExp(){
   } else if(fc){
     data=data.filter(function(e){return e.category===fc;});
   }
+  // Free-text search across every visible field. Multiple words are ANDed,
+  // so "van 441" matches a row only if both terms appear somewhere in it.
+  var qEl=document.getElementById('ef-q');
+  var q=qEl?qEl.value.trim().toLowerCase():'';
+  if(q){
+    var terms=q.split(/\s+/).filter(Boolean);
+    data=data.filter(function(e){
+      var p=S.properties[e.propIdx]||{};
+      var hay=[
+        e.date||'', fd(e.date)||'',
+        p.address||'', p.llc||'',
+        e.category||'', e.desc||'',
+        paidWithLabel(e.paidWith||''),
+        String(e.amount||''), fm(e.amount||0),
+        e.deductible==='yes'?'deductible':'non-deductible',
+        e.schedule==='C'?'schedule c':'schedule e'
+      ].join(' \u0001 ').toLowerCase();
+      return terms.every(function(t){ return hay.indexOf(t)>-1; });
+    });
+  }
   data.sort(function(a,b){return b.date.localeCompare(a.date);});
   var tb=document.getElementById('exp-table');
-  if(!data.length){tb.innerHTML='<tr><td colspan="7" class="empty">No expenses found.</td></tr>';}
+  if(!data.length){tb.innerHTML='<tr><td colspan="8" class="empty">'+(q?'Nothing matches \u201c'+q+'\u201d.':'No expenses found.')+'</td></tr>';}
   else tb.innerHTML=data.map(function(e){
     var pn=sh(S.properties[e.propIdx]&&S.properties[e.propIdx].address||'?');
     return '<tr><td style="font-family:\'DM Mono\',monospace;font-size:12px">'+fd(e.date)+'</td><td>'+pn+'</td><td style="color:var(--text2)">'+e.category+'</td><td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+(e.desc||'')+'">'+(e.desc||'—')+'</td><td style="font-family:\'DM Mono\',monospace"><strong>'+fm(e.amount)+'</strong></td><td style="font-size:12px;color:var(--text3)">'+paidWithLabel(e.paidWith||'')+'</td><td><span class="badge '+(e.deductible==='yes'?'green':'amber')+'">'+(e.deductible==='yes'?'Deductible':'Non-ded.')+'</span>'+(e.schedule==='C'?' <span class="badge amber">Sch C'+(e.scheduleOverride==='C'?' &#9998;':'')+'</span>':'')+'</td><td style="white-space:nowrap"><button class="btn icon-btn" onclick="openEditExp('+e._i+')">&#9998;</button> <button class="btn icon-btn danger" onclick="delExp('+e._i+')">x</button></td></tr>';
   }).join('');
-  var ded=S.expenses.filter(function(e){return e.deductible==='yes';}).reduce(function(a,e){return a+e.amount;},0);
-  var nded=S.expenses.filter(function(e){return e.deductible==='no';}).reduce(function(a,e){return a+e.amount;},0);
+  // Totals follow what is on screen, so filtering to one property or year
+  // gives that subset's figures. With no filters active they equal the full set.
+  var ded=data.filter(function(e){return e.deductible==='yes';}).reduce(function(a,e){return a+e.amount;},0);
+  var nded=data.filter(function(e){return e.deductible==='no';}).reduce(function(a,e){return a+e.amount;},0);
   document.getElementById('tot-ded').textContent=fm(ded);
   document.getElementById('tot-nd').textContent=fm(nded);
   document.getElementById('tot-all').textContent=fm(ded+nded);
+  var cnt=document.getElementById('tot-count');
+  if(cnt){
+    var filtered=data.length!==S.expenses.length;
+    cnt.textContent=filtered
+      ? 'Showing '+data.length+' of '+S.expenses.length+' \u2014 totals reflect this view'
+      : S.expenses.length+' expenses';
+    cnt.style.color=filtered?'var(--accent)':'var(--text3)';
+  }
 }
 function importCSV(event){
   var file=event.target.files[0];if(!file)return;
