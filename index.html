@@ -802,7 +802,13 @@ tr:hover td{background:rgba(255,255,255,0.015)}
 
       <!-- Template list -->
       <div class="panel">
-        <div class="panel-header"><span class="panel-title">Active templates</span></div>
+        <div class="panel-header">
+          <span class="panel-title">Templates</span>
+          <select id="recf-status" style="font-size:12px;padding:4px 8px;height:28px" onchange="renderRecurring()">
+            <option value="active">Active only</option>
+            <option value="">Include retired</option>
+          </select>
+        </div>
         <table>
           <thead><tr><th>Property</th><th>Category</th><th>Description</th><th>Amount</th><th>Frequency</th><th>Due day</th><th>Paid with</th><th>Last logged</th><th></th></tr></thead>
           <tbody id="rec-table"></tbody>
@@ -1258,6 +1264,15 @@ tr:hover td{background:rgba(255,255,255,0.015)}
       <div class="field"><label>Day of month due</label><input type="number" id="er-day" min="1" max="31" style="width:130px"></div>
       <div class="field"><label>Paid with</label><select id="er-acct" style="width:200px"></select></div>
       <div class="field"><label>Deductible</label><select id="er-ded" style="width:105px"><option value="yes">Yes</option><option value="no">No</option></select></div>
+    </div>
+    <div class="form-row" style="background:var(--bg3);padding:12px 14px;border-radius:var(--radius);align-items:center">
+      <div class="field"><label>Status</label>
+        <select id="er-retired" style="width:190px">
+          <option value="">Active \u2014 prompts when due</option>
+          <option value="1">Retired \u2014 kept, never prompts</option>
+        </select>
+      </div>
+      <span style="font-size:11px;color:var(--text3);padding-top:14px;max-width:330px;line-height:1.5">Retired templates stay on record but stop appearing as due. Hidden from the list unless the filter is set to include them.</span>
     </div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
       <button class="btn danger" onclick="delRecFromModal()" style="margin-right:auto">Delete template</button>
@@ -3136,6 +3151,7 @@ function openEditRec(i){
   document.getElementById('er-day').value=r.day||'';
   document.getElementById('er-freq').value=r.freq||'monthly';
   document.getElementById('er-ded').value=r.deductible||'yes';
+  document.getElementById('er-retired').value=r.retired?'1':'';
   fillSelects();
   document.getElementById('er-cat').value=r.category||'HOA fees';
   var pp=document.getElementById('er-prop');
@@ -3154,6 +3170,7 @@ function saveEditRec(){
   S.recurring[i].day=parseInt(document.getElementById('er-day').value)||1;
   S.recurring[i].acct=document.getElementById('er-acct').value||'';
   S.recurring[i].deductible=document.getElementById('er-ded').value;
+  S.recurring[i].retired=document.getElementById('er-retired').value==='1';
   save();closeModal('edit-rec');renderRecurring();
 }
 function delRecFromModal(){
@@ -3306,20 +3323,37 @@ function renderRecurring(){
   fillSelects();
   checkDueRecurring();
   var tb=document.getElementById('rec-table');if(!tb)return;
+  var rsf=document.getElementById('recf-status');
+  var hideRetired = rsf ? rsf.value==='active' : true;
+  var list=S.recurring.map(function(r,i){return {r:r,i:i};})
+                      .filter(function(x){ return !(hideRetired && x.r.retired); });
   if(!S.recurring.length){tb.innerHTML='<tr><td colspan="9" class="empty">No recurring templates yet.</td></tr>';return;}
-  tb.innerHTML=S.recurring.map(function(r,i){
+  if(!list.length){
+    var nRet=S.recurring.filter(function(r){return r.retired;}).length;
+    tb.innerHTML='<tr><td colspan="9" class="empty">No active templates.'
+      +(nRet?' '+nRet+' retired \u2014 switch the filter above to see '+(nRet===1?'it':'them')+'.':'')+'</td></tr>';
+    return;
+  }
+  tb.innerHTML=list.map(function(x){
+    var r=x.r, i=x.i;
     var p=S.properties[parseInt(r.propAddr)];
     var pname=p?sh(p.address):'General';
     var freqLabel={monthly:'Monthly',quarterly:'Quarterly',annual:'Annual'}[r.freq]||r.freq;
-    return '<tr>'
+    return '<tr'+(r.retired?' style="opacity:0.5"':'')+'>'
       +'<td>'+pname+'</td>'
       +'<td><span class="badge gray">'+r.category+'</span></td>'
-      +'<td style="font-weight:500">'+(r.desc||'—')+'</td>'
+      +'<td style="font-weight:500">'+(r.desc||'\u2014')
+        +(r.retired?' <span class="badge gray" style="font-size:10px">RETIRED</span>':'')+'</td>'
       +'<td style="font-family:monospace"><strong>'+fm(r.amount)+'</strong></td>'
       +'<td><span class="badge '+(r.freq==='monthly'?'blue':r.freq==='quarterly'?'amber':'green')+'">'+freqLabel+'</span></td>'
       +'<td style="font-family:monospace;text-align:center">'+r.day+'</td>'
       +'<td style="font-size:12px;color:var(--text2)">'+paidWithLabel(r.acct||'')+'</td>'
-      +'<td style="font-size:12px;color:var(--text3);font-family:monospace">'+(function(){var seen=lastSeenInExpenses(r);if(!seen)return 'Never';return seen+(r.lastLogged===seen?'':' <span style="color:var(--text3);font-size:10px">(manual)</span>');})()+'</td>'
+      +'<td style="font-size:12px;color:var(--text3);font-family:monospace">'+(function(){
+        if(r.retired)return '\u2014';
+        var seen=lastSeenInExpenses(r);
+        if(!seen)return 'Never';
+        return seen+(r.lastLogged===seen?'':' <span style="color:var(--text3);font-size:10px">(manual)</span>');
+      })()+'</td>'
       +'<td><button class="btn icon-btn" onclick="openEditRec('+i+')">&#9998;</button></td>'
       +'</tr>';
   }).join('');
